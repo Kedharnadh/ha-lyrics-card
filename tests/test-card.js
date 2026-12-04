@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'ha-lyrics-card.js'), 'utf8');
@@ -326,6 +326,27 @@ function findVolInput(c) {
     c.hass = hass({ 'media_player.spotify': forgotTs(Math.round(before)) });
     eq('stale timestamp report ' + i + ' does not creep ahead', c._position() - before < 2, true);
   }
+
+  console.log('\nactive line keeps its row count');
+  // The enlarged active line must not wrap onto more rows than at base size,
+  // or the list jumps when it shrinks back. Fake a line that wraps above 48px.
+  let fit = makeCard({ font_size: 40, active_scale: 1.5 }, [[{ track_name: 'Creep' }, CREEP]]);
+  fit.hass = hass({
+    'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20)
+  });
+  await flush();
+  const ln = fit.lineEls[0];
+  Object.defineProperty(ln, 'offsetHeight', {
+    get() { return parseFloat(this.style.fontSize) > 48 ? 76 : 38; },
+    configurable: true
+  });
+  ln.clientWidth = 1000;
+  if (ln.parentElement) ln.parentElement.clientWidth = 1000;
+  ln.style.transition = 'font-size .3s';
+  fit._fitActiveLine(ln);
+  eq('shrinks until it stops wrapping', parseFloat(ln.style.fontSize), 48);
+  eq('transition restored after measuring', ln.style.transition, 'font-size .3s');
+  fit.disconnectedCallback();
 
   console.log('\nalbum from media_album_name');
   // HA's media player attribute is media_album_name; the album must reach the
