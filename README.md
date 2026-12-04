@@ -7,7 +7,7 @@ playback — with media controls built in. It replaces the common two-card setup
 API key.
 
 ```
-raw 113 KB   ·   gzip ~30 KB
+raw 119 KB   ·   gzip ~32 KB
 ```
 
 ![Lyrics card: synced lyrics on the left, static lyrics with manual offset controls on the right](docs/card.png)
@@ -63,11 +63,18 @@ raw 113 KB   ·   gzip ~30 KB
   playing, even mid-track with no lyrics.
 - **Make it yours.** Five layouts, header styles, card height, fonts, colours,
   art size, blur and dimming are all configurable — see [Options](#options).
-- **Accessible.** Controls, the seek bar and the player dots are keyboard
-  reachable with ARIA labels and roles, the status line is a live region, and a
-  **Retry** button appears when a lookup finds nothing so you can re-run it. Any
-  UI copy can be translated or overridden via the `strings` option, and
-  animation is suppressed when the OS asks for reduced motion.
+- **Keyboard friendly.** Tab to the card and press `Space` or `K` to
+  play/pause — the shortcut only fires while focus is on the card, so page
+  scrolling and typing are untouched. Controls, the seek bar and the player
+  dots are keyboard reachable with ARIA labels and roles, the status line is a
+  live region, and a **Retry** button appears when a lookup finds nothing so you
+  can re-run it. Any UI copy can be translated or overridden via the `strings`
+  option, and animation is suppressed when the OS asks for reduced motion.
+- **Remembers your player.** If a dashboard shows several players, the one you
+  picked is restored on reload (per configured entity set). Set
+  `remember_player: false` to always start with the playing track first.
+- **A quiet first load.** While the first lyrics lookup is in flight, the stage
+  shows a lightweight skeleton instead of a bare "Fetching…" line.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -139,6 +146,7 @@ from the card picker by searching for **Now Playing & Lyrics Card**.
 | Option | Default | Description |
 | --- | --- | --- |
 | `entity` / `entities` | all `media_player`s | Restrict to specific players |
+| `remember_player` | `true` | Remember the player you last picked, per entity set |
 | `layout` | `focus` | `focus`, `two_line`, `compact`, `minimal` or `karaoke` |
 | `max_lines` | `7` | Visible lyric lines |
 | `font_size` | `26` | Lyric font size in px |

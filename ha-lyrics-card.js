@@ -194,6 +194,20 @@
     } catch (e) { }
   }
 
+  // The player pick is scoped to the card's configured entity set, so two cards
+  // on the same dashboard do not fight over one stored choice. "*" covers the
+  // auto-detect card, whose pool is whatever HA is currently playing.
+  function pickGet(key) {
+    try { return localStorage.getItem(LS + 'pick:' + key) || ''; } catch (e) { return ''; }
+  }
+
+  function pickSet(key, v) {
+    try {
+      if (v) localStorage.setItem(LS + 'pick:' + key, String(v));
+      else localStorage.removeItem(LS + 'pick:' + key);
+    } catch (e) { }
+  }
+
   function sleep(ms) {
     return new Promise(function (r) { setTimeout(r, ms); });
   }
@@ -462,6 +476,7 @@
 
   var DEFAULTS = {
     entities: [],
+    remember_player: true,
     strings: {},
     layout: 'focus',
     alignment: 'center',
@@ -630,6 +645,7 @@
     c.show_track_info = bool(c.show_track_info, true);
     c.show_friendly_name = bool(c.show_friendly_name, true);
     c.show_lyrics = bool(c.show_lyrics, true);
+    c.remember_player = bool(c.remember_player, true);
     c.show_header = bool(c.show_header, true);
     c.track_info_font_size = Math.round(num(c.track_info_font_size, 13, 8, 40));
     c.header_font_size = Math.round(num(c.header_font_size, 0, 0, 48));
@@ -682,6 +698,10 @@
     ':host{display:block}',
     '*{box-sizing:border-box}',
     'ha-card{position:relative;isolation:isolate;container-type:inline-size;display:block;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;box-shadow:0 1px 2px rgba(0,0,0,.06),0 12px 32px -24px rgba(0,0,0,.55);border-radius:18px;padding:10px 12px 8px;overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#1c1c1e))}',
+    // The card itself is focusable so Space/K work without hunting for the
+    // transport button. The ring is inset so the card's rounded clip keeps it.
+    'ha-card:focus{outline:none}',
+    'ha-card:focus-visible{outline:2px solid var(--ha-lyrics-accent);outline-offset:-2px}',
     ':host{--fb:26px;--lb:38px;--fw:700;--ff:system-ui;--al:center;--as:1.12;--io:.35;--npc-ts:none;--it:48px;--bg-blur:14px;--bg-dim:1;--bg-veil:.4;--bb:10px;--bo:.22;--art-size:42px;--static-size:18px;--th:13px;--seek-h:5px;--seek-c:var(--primary-color);--ctrl:30px;--ha-lyrics-primary:var(--primary-text-color,#e1e1e1);--ha-lyrics-secondary:var(--secondary-text-color,#9b9b9b);--ha-lyrics-accent:var(--primary-color,#03a9f4)}',
     '.bg{position:absolute;z-index:0;inset:calc(-1 * var(--bg-blur) - 16px);background-size:cover;background-position:center;filter:blur(var(--bg-blur)) saturate(1.08);transform:scale(1.04);opacity:var(--bg-dim);pointer-events:none}',
     '.bg[hidden]{display:none}',
@@ -782,8 +802,16 @@
     '.l.on{color:var(--ha-lyrics-primary,#e1e1e1);opacity:1;font-weight:var(--fw);background:transparent;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ha-lyrics-accent) 15%,transparent) 12%,color-mix(in srgb,var(--ha-lyrics-accent) 15%,transparent) 88%,transparent)}',
     '.l.next{opacity:.72}',
     '.l.msg{opacity:.6;font-style:italic;color:var(--ha-lyrics-secondary,#9b9b9b);text-align:center}',
-    '.l.msg.loading{animation:lypulse 1.4s ease-in-out infinite}',
-    '@keyframes lypulse{0%,100%{opacity:.35}50%{opacity:.85}}',
+    '.l.msg.loading{opacity:1;width:100%;animation:none}',
+    // First fetch: three quiet bars that breathe instead of a naked "Fetching…".
+    '.skel{display:flex;flex-direction:column;align-items:center;gap:9px;width:min(100%,420px);margin:2px auto}',
+    '.skel i{display:block;height:11px;border-radius:7px;background:linear-gradient(90deg,color-mix(in srgb,var(--ha-lyrics-secondary,#9b9b9b) 9%,transparent) 20%,color-mix(in srgb,var(--ha-lyrics-secondary,#9b9b9b) 26%,transparent) 50%,color-mix(in srgb,var(--ha-lyrics-secondary,#9b9b9b) 9%,transparent) 80%);background-size:200% 100%;animation:lyshimmer 1.4s linear infinite}',
+    '.skel i:nth-child(1){width:76%}',
+    '.skel i:nth-child(2){width:96%;animation-delay:.12s}',
+    '.skel i:nth-child(3){width:60%;animation-delay:.24s}',
+    '@keyframes lyshimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}',
+    // Keeps the loading copy available to screen readers while the bars show.
+    '.vh{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}',
     '.plain{color:var(--ha-lyrics-secondary,#9b9b9b);font-size:var(--static-size);line-height:1.6;text-align:var(--al);padding:4px;white-space:pre-wrap;text-wrap:pretty;opacity:.9;text-shadow:var(--npc-ts,none)}',
     '.foot{display:flex;align-items:center;gap:8px;margin-top:6px;min-height:22px}',
     '.status{flex:1;font-size:11px;letter-spacing:.02em;color:var(--ha-lyrics-secondary,#9b9b9b);opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
@@ -809,7 +837,7 @@
   ].join('');
 
   var MARKUP = [
-    '<ha-card>',
+    '<ha-card tabindex="0">',
     '  <div class="bg" hidden></div>',
     '  <div class="r"><div class="r-t"></div><div class="r-a"></div></div>',
 '    <div class="wrap">',
@@ -874,6 +902,9 @@
       this.config = null;
       this.drag = null;
       this.active = -1;
+      this._pickDone = false;
+      this._fitCache = {};
+      this._fitN = 0;
     }
 
     set hass(h) {
@@ -986,6 +1017,7 @@
     setConfig(cfg) {
       var was = this.config ? this.config.show_lyrics !== false : true;
       this.config = normalize(Object.assign({}, cfg || {}));
+      this._pickDone = false;
       // Toggling the lyrics pane changes what has to be loaded, so force a
       // reload; _load falls back to the cache when it still has the track.
       if ((this.config.show_lyrics !== false) !== was) this.loadedKey = null;
@@ -1172,7 +1204,28 @@
       this._keys = order.map(function (g) { return g.k; });
       this._tracks = order;
       if (this.idx >= order.length) this.idx = 0;
+      this._restorePick(order);
       return order;
+    }
+
+    _pickKey() {
+      var ids = this.config && this.config.entities ? this.config.entities : [];
+      if (!ids.length) return '*';
+      return ids.slice().sort().join(',');
+    }
+
+    // Restore the player the user last picked in this card. The stored value is
+    // an entity id, not an index, so it survives the playing-first re-sort and
+    // still resolves when other players come and go.
+    _restorePick(order) {
+      if (this._pickDone || !order || !order.length) return;
+      if (!this.config || this.config.remember_player === false) return;
+      this._pickDone = true;
+      var want = pickGet(this._pickKey());
+      if (!want) return;
+      for (var i = 0; i < order.length; i++) {
+        if (order[i].all && order[i].all.indexOf(want) >= 0) { this.idx = i; return; }
+      }
     }
 
     _render() {
@@ -1669,7 +1722,19 @@
         var text = d && d.kind === 'instrumental' ? '\u266a  ' + this._t('instrumental') : (this.msg || this._t('nothing_playing'));
         var m = document.createElement('div');
         m.className = 'l msg' + (this._loading ? ' loading' : '');
-        m.textContent = text;
+        if (this._loading) {
+          var sk = document.createElement('span');
+          sk.className = 'skel';
+          sk.setAttribute('aria-hidden', 'true');
+          for (var b = 0; b < 3; b++) sk.appendChild(document.createElement('i'));
+          m.appendChild(sk);
+          var vh = document.createElement('span');
+          vh.className = 'vh';
+          vh.textContent = text;
+          m.appendChild(vh);
+        } else {
+          m.textContent = text;
+        }
         box.appendChild(m);
         box.classList.add('empty');
         this.lineEls = [m];
@@ -1871,32 +1936,54 @@
       this.active = idx;
       if (this._isFixed() || c.show_previous === false || c.show_upcoming === false) {
         this._renderWindow();
-        if (this.activeEl) this._fitActiveLine(this.activeEl);
+        // One width read after the window is rebuilt, before the font write.
+        var fixedW = this.el.lines ? this.el.lines.clientWidth : 0;
+        if (this.activeEl) this._fitActiveLine(this.activeEl, fixedW);
         // With a fixed card height and no neighbouring lines, this is the only
         // path that runs, and the stage's real height is only known after
         // layout. Re-centre here so the active line is not stuck in the mask.
         this._fixedPad();
         return;
       }
+      // Read the available width once, before the class/font writes below.
+      var maxW = this.el.lines ? this.el.lines.clientWidth : 0;
+      var prevActive = this.activeEl;
       for (var i = 0; i < els.length; i++) {
         els[i].className = 'l' + (i === idx ? ' on' : '');
-        els[i].style.fontSize = '';
       }
+      // Only the outgoing active line was ever enlarged, so reset just that
+      // one instead of touching every row on every lyric change.
+      if (prevActive && prevActive !== els[idx] && prevActive.style) prevActive.style.fontSize = '';
       this.activeEl = els[idx] || null;
-      if (this.activeEl) this._fitActiveLine(this.activeEl);
+      if (this.activeEl) this._fitActiveLine(this.activeEl, maxW);
       this._scrollTo(this.activeEl);
     }
 
-    _fitActiveLine(el) {
+    _fitActiveLine(el, maxW) {
       if (!el || !el.style) return;
       var c = this.config;
       var base = c.font_size;
       var target = Math.round(base * c.active_scale);
+      // Read the available width before any style write, then look the fitted
+      // size up by text + width + the settings that decide wrapping. A cache hit
+      // writes one font-size and touches no geometry, so the 5 Hz update path
+      // stops forcing layout. A resize or a config edit changes the key.
+      if (maxW == null) maxW = el.parentElement ? el.parentElement.clientWidth : el.clientWidth;
+      var key = [el.textContent, maxW, base, target, c.line_height, c.font_family, c.font_weight, c.alignment].join('|');
+      var cached = this._fitCache[key];
+      if (cached != null) {
+        if (el.style.fontSize !== cached + 'px') {
+          var tr = el.style.transition;
+          el.style.transition = 'none';
+          el.style.fontSize = cached + 'px';
+          void el.offsetHeight;
+          el.style.transition = tr;
+        }
+        return;
+      }
       // Never let the bigger active font wrap onto more rows than the line takes
-      // at base size, or the list jumps when it shrinks back. _active() re-runs
-      // this on every forced update, so measure and settle with the font-size
-      // transition off: the size it lands on is the one it already had, and
-      // nothing animates (or pulses) between runs.
+      // at base size, or the list jumps when it shrinks back. Measure and settle
+      // with the font-size transition off: nothing animates between runs.
       var transition = el.style.transition;
       el.style.transition = 'none';
       el.style.fontSize = base + 'px';
@@ -1905,14 +1992,18 @@
       // The card can be measured while hidden (display:none hands out a width of
       // 0). Shrinking against that would floor every line to 12px, so only fit
       // when we actually have a width; _onResize re-fits once it is visible.
-      var maxW = el.parentElement ? el.parentElement.clientWidth : el.clientWidth;
       if (maxW > 0) {
         while ((el.scrollWidth > maxW + 1 || el.offsetHeight > baseH + 1) && target > Math.min(base, 12)) {
           target -= 1;
           el.style.fontSize = target + 'px';
         }
+        void el.offsetHeight;  // settle at the final size before the transition comes back
+        // Keep the map small: a long playlist with many widths would otherwise
+        // retain one entry per line seen.
+        if (this._fitN > 200) { this._fitCache = {}; this._fitN = 0; }
+        this._fitCache[key] = target;
+        this._fitN++;
       }
-      void el.offsetHeight;  // settle at the final size before the transition comes back
       el.style.transition = transition;
     }
 
@@ -2141,6 +2232,19 @@
         if (ev.key === 'Enter' || ev.key === ' ') { if (ev.preventDefault) ev.preventDefault(); this._go(Number(dot.dataset.i)); }
         else if (ev.key === 'ArrowRight') { if (ev.preventDefault) ev.preventDefault(); this._go(this.idx + 1); }
         else if (ev.key === 'ArrowLeft') { if (ev.preventDefault) ev.preventDefault(); this._go(this.idx - 1); }
+        return;
+      }
+      // Space / K as play-pause when the card itself has focus. Anything typed
+      // into a control, any modified key and auto-repeat are left alone, so the
+      // page's own scrolling and the native Space-activates-a-button behaviour
+      // are not stolen.
+      var tag = String(t.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || t.isContentEditable) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || ev.repeat) return;
+      var k = ev.key;
+      if ((k === ' ' || k === 'Spacebar' || k === 'k' || k === 'K') && this._track()) {
+        if (ev.preventDefault) ev.preventDefault();
+        this._callSvc('media_play_pause');
       }
     }
 
@@ -2331,6 +2435,9 @@
       if (n < 2) return;
       var next = ((i % n) + n) % n;
       if (next === this.idx) return;
+      if (this.config && this.config.remember_player !== false && this._tracks && this._tracks[next]) {
+        pickSet(this._pickKey(), this._tracks[next].entity);
+      }
       var dir = i > this.idx ? 1 : -1;
       var self = this;
       this.el.pane.style.transition = 'none';
@@ -2358,7 +2465,8 @@
       this._sections = [
         ['Player', [
           { name: 'entity', selector: { entity: { domain: 'media_player' } } },
-          { name: 'entities', selector: { entity: { domain: 'media_player', multiple: true } } }
+          { name: 'entities', selector: { entity: { domain: 'media_player', multiple: true } } },
+          { name: 'remember_player', selector: { boolean: { } } }
         ]],
         ['Player and layout', [
           { name: 'layout', selector: { select: { mode: 'dropdown', options: [{ label: 'Focus - scrolling lyrics', value: 'focus' }, { label: 'Karaoke - spacious lyrics', value: 'karaoke' }, { label: 'Compact - active line only', value: 'compact' }, { label: 'Two line - active and next', value: 'two_line' }, { label: 'Minimal - active line only', value: 'minimal' }] } } },
@@ -2451,7 +2559,8 @@
 
     _label(name) {
       return ({
-        entity: 'Media player', entities: 'Media players', layout: 'Layout', card_height: 'Card height (e.g. 260px, 65vh)',
+        entity: 'Media player', entities: 'Media players', remember_player: 'Remember the last selected player',
+        layout: 'Layout', card_height: 'Card height (e.g. 260px, 65vh)',
         height: 'Card height (px)', max_lines: 'Visible lyric lines', line_height: 'Line box height (raise if lines wrap)',
         show_header: 'Show the track header', show_track_info: 'Show track title and artist', show_friendly_name: 'Show player name',
         show_lyrics: 'Show lyrics (album art when off)',

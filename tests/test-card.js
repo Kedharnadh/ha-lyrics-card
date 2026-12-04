@@ -346,6 +346,20 @@ function findVolInput(c) {
   fit._fitActiveLine(ln);
   eq('shrinks until it stops wrapping', parseFloat(ln.style.fontSize), 48);
   eq('transition restored after measuring', ln.style.transition, 'font-size .3s');
+  let remeasures = 0;
+  Object.defineProperty(ln, 'offsetHeight', {
+    get() { remeasures++; return parseFloat(this.style.fontSize) > 48 ? 76 : 38; },
+    configurable: true
+  });
+  fit._fitActiveLine(ln, 1000);
+  eq('cached fit reuses the size without measuring', remeasures, 0);
+  eq('cached fit still applies the size', parseFloat(ln.style.fontSize), 48);
+  fit.config = Object.assign({}, fit.config, { font_size: 36, active_scale: 1.5 });
+  fit._fitActiveLine(ln, 1000);
+  eq('a config change measures again', remeasures > 0, true);
+  remeasures = 0;
+  fit._fitActiveLine(ln, 500);
+  eq('a width change measures again', remeasures > 0, true);
   fit.disconnectedCallback();
 
   console.log('\nalbum from media_album_name');
@@ -395,6 +409,62 @@ function findVolInput(c) {
   c._onUp({ clientX: 220, clientY: 101, pointerId: 2 });
   eq('swipe back', c.idx, 0);
 
+  console.log('\nplayer selection persistence');
+  // Picking a player stores the entity id per entity set, so a reload (a brand
+  // new card with the same players) reopens on that track, not on the first.
+  c._go(1);
+  eq('picked player persisted', global.localStorage.getItem('ha-lyrics:v1:pick:*'), 'media_player.tv');
+  const re = makeCard({}, [
+    [{ track_name: 'Creep' }, CREEP],
+    [{ track_name: 'Get Lucky' }, GETLUCKY]
+  ]);
+  re.hass = hass({
+    'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20),
+    'media_player.tv': player('media_player.tv', 'Get Lucky', 'Daft Punk', 'Random Access Memories', 248, 30)
+  });
+  await flush();
+  eq('reload restores the picked player', re._tracks[re.idx].entity, 'media_player.tv');
+
+  const off = makeCard({ remember_player: false }, [
+    [{ track_name: 'Creep' }, CREEP],
+    [{ track_name: 'Get Lucky' }, GETLUCKY]
+  ]);
+  off.hass = hass({
+    'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20),
+    'media_player.tv': player('media_player.tv', 'Get Lucky', 'Daft Punk', 'Random Access Memories', 248, 30)
+  });
+  await flush();
+  eq('remember_player:false starts on the first player', off._tracks[off.idx].entity, 'media_player.spotify');
+
+  // The auto-detect card stores under "*"; a card restricted to an explicit
+  // entity set must not inherit that choice.
+  const scoped = makeCard({ entities: ['media_player.spotify', 'media_player.tv'] }, [
+    [{ track_name: 'Creep' }, CREEP],
+    [{ track_name: 'Get Lucky' }, GETLUCKY]
+  ]);
+  scoped.hass = hass({
+    'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20),
+    'media_player.tv': player('media_player.tv', 'Get Lucky', 'Daft Punk', 'Random Access Memories', 248, 30)
+  });
+  await flush();
+  eq('explicit entity set keeps its own memory', scoped._tracks[scoped.idx].entity, 'media_player.spotify');
+  scoped._go(1);
+  eq('explicit entity set stores under its own key',
+    global.localStorage.getItem('ha-lyrics:v1:pick:media_player.spotify,media_player.tv'), 'media_player.tv');
+
+  global.localStorage.setItem('ha-lyrics:v1:pick:*', 'media_player.gone');
+  const stale = makeCard({}, [
+    [{ track_name: 'Creep' }, CREEP],
+    [{ track_name: 'Get Lucky' }, GETLUCKY]
+  ]);
+  stale.hass = hass({
+    'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20),
+    'media_player.tv': player('media_player.tv', 'Get Lucky', 'Daft Punk', 'Random Access Memories', 248, 30)
+  });
+  await flush();
+  eq('a remembered player that left the dashboard is ignored', stale._tracks[stale.idx].entity, 'media_player.spotify');
+
+  c._go(0);
   console.log('\nvertical scroll does not switch track');
   c._onDown({ button: 0, clientX: 200, clientY: 100, pointerId: 3, target: c.el.lines });
   c._onMove({ clientX: 203, clientY: 160, pointerId: 3 });
@@ -852,6 +922,21 @@ function findVolInput(c) {
   c._onClick({ target: findBtn(c, 'toggle') });
   eq('toggle calls media_play_pause', calls[calls.length - 1].svc, 'media_play_pause');
   eq('toggle targets the current entity', calls[calls.length - 1].data.entity_id, 'media_player.spotify');
+
+  console.log('\nkeyboard shortcuts');
+  let prevented = 0;
+  c._onKey({ target: c.el.card, key: ' ', preventDefault: () => { prevented++; } });
+  eq('Space toggles playback from the card', calls[calls.length - 1].svc, 'media_play_pause');
+  eq('Space is consumed by the card', prevented, 1);
+  c._onKey({ target: c.el.card, key: 'k' });
+  eq('K toggles playback too', calls[calls.length - 1].svc, 'media_play_pause');
+  const keyCalls = calls.length;
+  c._onKey({ target: findVolInput(c), key: ' ', preventDefault: () => {} });
+  c._onKey({ target: findBtn(c, 'toggle'), key: 'k', preventDefault: () => {} });
+  c._onKey({ target: c.el.card, key: ' ', ctrlKey: true, preventDefault: () => {} });
+  c._onKey({ target: c.el.card, key: ' ', repeat: true, preventDefault: () => {} });
+  c._onKey({ target: c.el.card, key: 'ArrowDown', preventDefault: () => {} });
+  eq('inputs, buttons, modifiers and repeats are left alone', calls.length, keyCalls);
 
   c._onClick({ target: findBtn(c, 'next') });
   eq('next calls media_next_track', calls[calls.length - 1].svc, 'media_next_track');
@@ -1457,8 +1542,14 @@ function findVolInput(c) {
   c.hass = hass({ 'media_player.fresh': player('media_player.fresh', 'Fresh One', 'Tester', '', 100, 0) });
   eq('empty stage carries the centred empty class', c.el.lines.classList.contains('empty'), true);
   eq('fetching shows a loading pulse', /(^|\s)loading(\s|$)/.test(findMsg(c).className), true);
+  const skel = findMsg(c).querySelector('.skel');
+  eq('first fetch draws a skeleton', !!skel, true);
+  eq('skeleton has three bars', skel ? skel.children.length : 0, 3);
+  const vh = findMsg(c).querySelector('.vh');
+  eq('loading copy is kept for screen readers', vh ? vh.textContent : '', 'Fetching lyrics\u2026');
   await flush();
   eq('empty class cleared once lyrics arrive', c.el.lines.classList.contains('empty'), false);
+  eq('skeleton goes away with the fetch', findMsg(c), null);
 
   c = makeCard({}, []);
   c.hass = hass({ 'media_player.radio': player('media_player.radio', 'nothing here 7', 'nobody', '', 200, 5) });
