@@ -751,6 +751,11 @@
     'ha-card.artmode.art-cover .hero{inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border-radius:0;object-fit:cover}',
     'ha-card.fixed.artmode .vp{flex:1 1 0;min-height:0}',
     'ha-card.fixed.artmode .pane,ha-card.fixed.artmode .stage{height:100%}',
+    // With a fixed card height the lyrics stage must be bounded too, or it grows
+    // to the full song length, never scrolls, and pushes the header out of the
+    // clipped card.
+    'ha-card.fixed .vp{flex:1 1 0;min-height:0}',
+    'ha-card.fixed .pane,ha-card.fixed .stage{height:100%}',
     '.lines{min-height:100%}',
     '.lines.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;text-align:center}',
     '.lines.fixed{display:flex;flex-direction:column;justify-content:center}',
@@ -1019,6 +1024,7 @@
       if (st && !this._isFixed()) pad = Math.max(0, Math.round((st - lh) / 2));
       e.lines.style.paddingTop = pad + 'px';
       e.lines.style.paddingBottom = pad + 'px';
+      this._fixedPad();
       var s = this.style;
       s.setProperty('--fb', c.font_size + 'px');
       s.setProperty('--lb', c.line_height + 'px');
@@ -1043,6 +1049,24 @@
       if (ts) s.setProperty('--npc-ts', ts);
       else s.removeProperty('--npc-ts');
       this._applyTextColor();
+    }
+
+    // _stagePx() is 0 with a fixed card height, so the lines got no centering
+    // pad and the first and last lines stayed in the masked (faded) edges even
+    // while active. Pad from the stage's real height instead; it is only known
+    // after layout, so _scrollTo() re-checks it.
+    _fixedPad() {
+      var c = this.config;
+      var e = this.el;
+      if (!c || !e || this._stagePx() || this._isFixed() || !(c.height > 0 || c.card_height)) return;
+      var h = e.stage.clientHeight;
+      if (!h) return;
+      var lh = this.data && this.data.kind === 'static' ? Math.round(c.static_font_size * 1.6) : c.line_height;
+      var pad = Math.max(0, Math.round((h - lh) / 2)) + 'px';
+      if (e.lines.style.paddingTop === pad) return;
+      e.lines.style.paddingTop = pad;
+      e.lines.style.paddingBottom = pad;
+      this._scrollTarget = null;
     }
 
     _stagePx() {
@@ -1089,7 +1113,7 @@
             title: title,
             named: named,
             artist: a.media_artist || '',
-            album: a.media_album || '',
+            album: a.media_album_name || a.media_album || '',
             duration: Number(a.media_duration) || 0,
             entity: id,
             all: [],
@@ -1176,12 +1200,14 @@
       // Neither the previous track's clock nor another player's may carry into
       // this one. A trusted report restarts it there; anything else starts at
       // zero and lets the player's next report take over. Ageing the report is
-      // only right when the card discovers a song that is already underway: at a
-      // track change the timestamp still belongs to the outgoing song, so
-      // carrying it forward is what made a crossfaded song start ahead.
-      var first = !last;
+      // only right when the card discovers a song that is already underway (a
+      // first look, or another player): at a track change on the same player the
+      // timestamp still belongs to the outgoing song, so carrying it forward is
+      // what made a crossfaded song start ahead. A report near zero is aged too:
+      // Sonos and Music Assistant publish 0 at the track's start and then stay
+      // quiet, so it is often the only report there is.
       var pos = 0;
-      if (!stale && rep) pos = first && rep.pos > 5 ? this._estimate(rep, playing) : rep.pos;
+      if (!stale && rep) pos = same ? rep.pos : this._estimate(rep, playing);
       this.anchor = {
         pos: pos,
         raw: rep ? rep.pos : null,
@@ -1865,6 +1891,7 @@
 
     _scrollTo(el) {
       if (!el) return;
+      this._fixedPad();
       var stage = this.el.stage;
       var top = Math.max(0, el.offsetTop - stage.clientHeight / 2 + el.offsetHeight / 2);
       if (this._scrollTarget != null && Math.abs(this._scrollTarget - top) < 1.5) return;
@@ -1902,12 +1929,22 @@
     }
 
     _reducedMotion() {
-      return typeof window.matchMedia === 'function' &&
-        !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // The query list is live, so build it once instead of on every frame.
+      if (this._rmq === undefined) {
+        this._rmq = typeof window.matchMedia === 'function' ?
+          window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      }
+      return !!(this._rmq && this._rmq.matches);
     }
 
     _marqueeSync() {
-      var on = this._driftOn() && !this._reducedMotion() && !!this.el;
+      // Only scroll while the track is actually playing and the card is laid
+      // out: a paused player or a hidden card (e.g. a dashboard visibility
+      // condition) otherwise keeps a 60 fps loop running for nothing.
+      var st = this._st(this._track());
+      var on = this._driftOn() && !this._reducedMotion() && !!this.el &&
+        !!st && st.state === 'playing' &&
+        !!this.el.stage && this.el.stage.getClientRects().length > 0;
       if (on) this._marqueeStart();
       else this._marqueeStop();
     }
@@ -1935,6 +1972,7 @@
     }
 
     _marqueeStep(now) {
+      this._raf = 0;
       var stage = this.el.stage;
       if (!stage) return;
       if (this._reducedMotion()) { this._raf = 0; return; }

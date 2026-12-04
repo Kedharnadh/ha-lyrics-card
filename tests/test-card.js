@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'ha-lyrics-card.js'), 'utf8');
@@ -207,6 +207,34 @@ function findVolInput(c) {
   eq('a 40s-old report is carried forward', late > 128 && late < 140, true);
   eq('lyrics open at the carried position', c.lineEls[c.active].textContent, 'Your skin makes me cry');
 
+  // Sonos and Music Assistant publish 0 at the track's start and then stay
+  // quiet, so a near-zero report is just as worth carrying forward.
+  cache.clear();
+  c = makeCard({ show_intro: false }, [[{ track_name: 'Creep' }, CREEP]]);
+  c.hass = hass({ 'media_player.spotify': aged(0, 35000) });
+  await flush();
+  const fromZero = c._position();
+  eq('a 35s-old report of 0 is carried forward', fromZero > 34 && fromZero < 37, true);
+  eq('lyrics open at the carried zero report', c.lineEls[c.active].textContent, 'Your skin makes me cry');
+
+  // Switching to another player discovers its song too: that player's report
+  // is its own, not an outgoing track's, so it is carried forward as well.
+  cache.clear();
+  c = makeCard({ show_intro: false }, [
+    [{ track_name: 'Creep' }, CREEP],
+    [{ track_name: 'Get Lucky' }, GETLUCKY]
+  ]);
+  const tvAged = player('media_player.tv', 'Get Lucky', 'Daft Punk', 'Random Access Memories', 248, 0);
+  tvAged.attributes.media_position_updated_at = new Date(Date.now() - 22000).toISOString();
+  c.hass = hass({ 'media_player.spotify': aged(90, 1000), 'media_player.tv': tvAged });
+  await flush();
+  eq('starts on the first player', c._tracks[c.idx].title, 'Creep');
+  c._go(1);
+  await flush();
+  const other = c._position();
+  eq('another player\'s 0 report is carried forward', other > 21 && other < 24, true);
+  eq('its lyrics open at the carried position', c.lineEls[c.active].textContent, 'All ends with beginnings');
+
   cache.clear();
   c = makeCard({ show_intro: false }, [[{ track_name: 'Creep' }, CREEP]]);
   c.hass = hass({ 'media_player.spotify': aged(90, 40000, 'paused') });
@@ -319,6 +347,20 @@ function findVolInput(c) {
   eq('shrinks until it stops wrapping', parseFloat(ln.style.fontSize), 48);
   eq('transition restored after measuring', ln.style.transition, 'font-size .3s');
   fit.disconnectedCallback();
+
+  console.log('\nalbum from media_album_name');
+  // HA's media player attribute is media_album_name; the album must reach the
+  // LRCLIB lookup (this table only answers when the album is in the query).
+  const albumState = mkState({
+    friendly_name: 'spotify', media_title: 'Creep', media_artist: 'Radiohead',
+    media_album_name: 'Pablo Honey', media_duration: 239, media_position: 20
+  });
+  let al = makeCard({}, [[{ track_name: 'Creep', album_name: 'Pablo Honey' }, CREEP]]);
+  al.hass = hass({ 'media_player.spotify': albumState });
+  await flush();
+  eq('album read from media_album_name', al._tracks[0].album, 'Pablo Honey');
+  eq('album reaches the lookup', al.data && al.data.kind, 'synced');
+  al.disconnectedCallback();
 
   console.log('\nmultiple tracks / swipe');
   c = makeCard({}, [
@@ -556,6 +598,25 @@ function findVolInput(c) {
   noScroll._marqueeSync();
   eq('no frame armed when disabled', noScroll._raf || 0, 0);
 
+  // A paused player or a hidden card (e.g. a dashboard visibility condition)
+  // must not keep a 60 fps loop running.
+  console.log('\nmarquee: idle when paused or hidden');
+  let idle = makeCard({ plain_lyrics_auto_scroll: false }, plainTable);
+  idle.hass = plainState(0, 'paused');
+  await flush();
+  idle._marqueeSync();
+  eq('no frame armed while paused', idle._raf || 0, 0);
+  idle.hass = plainState(0, 'playing');
+  idle._marqueeSync();
+  eq('arms once playback resumes', !!idle._raf, true);
+  idle.el.stage.hidden = true;
+  idle._marqueeSync();
+  eq('no frame armed while the card is hidden', idle._raf || 0, 0);
+  idle.el.stage.hidden = false;
+  idle._marqueeSync();
+  eq('arms again once shown', !!idle._raf, true);
+  idle.disconnectedCallback();
+
   // Synced lyrics must never drift.
   let sy = makeCard({}, [[{ track_name: 'Creep' }, CREEP]]);
   sy.hass = hass({
@@ -637,6 +698,14 @@ function findVolInput(c) {
   c.hass = hass({ 'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20) });
   await flush();
   eq('card_height accepted as css string', c.el.card.style.height, '300px');
+  // With a fixed card height the lines still need a centering pad, or the
+  // first and last lines sit in the stage's masked edges even while active.
+  // The stage's real height is only known after layout.
+  c.el.stage.clientHeight = 240;
+  c._scrollTo(c.lineEls[c.active] || c.lineEls[0]);
+  eq('fixed height pads lines from the real stage height', c.el.lines.style.paddingTop,
+    Math.round((240 - c.config.line_height) / 2) + 'px');
+  eq('bottom pad matches', c.el.lines.style.paddingBottom, c.el.lines.style.paddingTop);
 
   c = makeCard({ align: 'left' }, [[{ track_name: 'Creep' }, CREEP]]);
   c.hass = hass({ 'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20) });
