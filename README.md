@@ -7,7 +7,7 @@ playback — with media controls built in. It replaces the common two-card setup
 API key.
 
 ```
-raw 82.1 KB   ·   gzip ~21 KB
+raw 113 KB   ·   gzip ~30 KB
 ```
 
 ![Lyrics card: synced lyrics on the left, static lyrics with manual offset controls on the right](docs/card.png)
@@ -35,6 +35,10 @@ raw 82.1 KB   ·   gzip ~21 KB
   Music Assistant players still handle the skip services); set
   `show_skip_buttons: false` to hide them. The volume slider becomes `+`/`−`
   buttons for players that only support stepping.
+- **Polished at a glance.** The play/pause button is a filled accent circle, the
+  seek bar carries the accent colour, a tiny equaliser animates while music is
+  playing, and the header art gets a soft shadow. Tap the track header to open
+  the player's normal more-info dialog.
 - **Seek.** A progress bar under the lyrics; drag anywhere on it to jump and it
   issues `media_seek`.
 - **No duplicate lyrics.** Two devices playing the same track are grouped into
@@ -62,7 +66,8 @@ raw 82.1 KB   ·   gzip ~21 KB
 - **Accessible.** Controls, the seek bar and the player dots are keyboard
   reachable with ARIA labels and roles, the status line is a live region, and a
   **Retry** button appears when a lookup finds nothing so you can re-run it. Any
-  UI copy can be translated or overridden via the `strings` option.
+  UI copy can be translated or overridden via the `strings` option, and
+  animation is suppressed when the OS asks for reduced motion.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -145,6 +150,8 @@ from the card picker by searching for **Now Playing & Lyrics Card**.
 | `align` / `alignment` | `center` | Lyric alignment: `left`, `center` or `right` |
 | `active_scale` | `1.12` | Scale of the active lyric line |
 | `inactive_opacity` | `0.35` | Opacity of non-active lines |
+| `show_previous` | `true` | Show the lyric lines before the active one |
+| `show_upcoming` | `true` | Show the lyric lines after the active one |
 | `smooth` | `true` | Smooth scroll to the active line |
 | `show_lyrics` | `true` | Show the lyrics. When off, the card shows album art instead |
 | `show_intro` | `true` | Show a track-info splash before the first lyric |

@@ -127,6 +127,9 @@ function install() {
     constructor() { super('ha-el'); }
     attachShadow() { const r = new El('shadow'); this.root = r; return r; }
   };
+  global.CustomEvent = class {
+    constructor(type, init) { this.type = type; this.detail = init && init.detail; }
+  };
   global.document = {
     createElement: (t) => new El(t),
     createDocumentFragment: () => new El('#frag')

@@ -1541,6 +1541,36 @@ function findVolInput(c) {
   c = makeCard({ intro_font_size: 72 }, [[{ track_name: 'Creep' }, CREEP]]);
   eq('intro size published as a css var', c.style.getPropertyValue('--it'), '72px');
 
+  console.log('\nplaying indicator');
+  cache.clear();
+  c = makeCard({}, [[{ track_name: 'Creep' }, CREEP]]);
+  c.hass = hass({ 'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20) });
+  await flush();
+  eq('equaliser shown while playing', c.el.eq.hidden, false);
+  c.hass = hass({ 'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20, 'paused') });
+  await flush();
+  eq('equaliser hidden while paused', c.el.eq.hidden, true);
+  c = makeCard({ show_header: false }, [[{ track_name: 'Creep' }, CREEP]]);
+  c.hass = hass({ 'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20) });
+  await flush();
+  eq('equaliser hidden without a header', c.el.eq.hidden, true);
+
+  let moreInfo = null;
+  c.addEventListener('hass-more-info', (ev) => { moreInfo = ev.detail && ev.detail.entityId; });
+  c._onClick({ target: c.el.title });
+  eq('header tap opens the player more-info dialog', moreInfo, 'media_player.spotify');
+
+  // Focus layout + fixed height + no neighbouring lines takes the early return
+  // in _active(), which used to skip the centering pad entirely.
+  c = makeCard({ card_height: '300px', show_previous: false, show_upcoming: false },
+    [[{ track_name: 'Creep' }, CREEP]]);
+  c.hass = hass({ 'media_player.spotify': player('media_player.spotify', 'Creep', 'Radiohead', 'Pablo Honey', 239, 20) });
+  await flush();
+  c.el.stage.clientHeight = 240;
+  c._active(2);
+  eq('focused fixed stage still gets the centre pad', c.el.lines.style.paddingTop,
+    Math.round((240 - c.config.line_height) / 2) + 'px');
+
   console.log('\nresult: ' + pass + ' passed, ' + fail + ' failed\n');
   process.exit(fail ? 1 : 0);
 })();
