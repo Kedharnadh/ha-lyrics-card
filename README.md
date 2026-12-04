@@ -414,6 +414,10 @@ Copy `ha-lyrics-card.js` into `config/www/`, add
 
   `tests/dom-shim.js` is the shared miniature DOM used by the two card suites.
 
+## Changelog
+
+Notable changes and release notes live in [CHANGELOG.md](CHANGELOG.md).
+
 ## Notes
 
 - Syncing depends on the media player reporting `media_position`, but only loosely.
